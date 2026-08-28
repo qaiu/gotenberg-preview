@@ -1,0 +1,154 @@
+# gotenberg-preview
+
+Vert.x 4 + Gotenberg 的 doc/xls 在线预览服务。输入网盘直链，输出可直接给 pdf.js 的 PDF。
+
+```
+业务后端 ──POST /api/v1/preview/sign (X-Api-Key)──► 拿 token
+前端     ──GET  /p/{token}────────────────────────► PDF 流
+                    │
+                    ├─ 缓存命中 ─────────────────► sendFile（毫秒级）
+                    └─ 未命中 → 单飞去重 → 并发闸门 → 回源下载 → 魔数检测
+                                                    → gotenberg → 原子落盘
+```
+
+## 三个关键设计
+
+### 1. cacheKey 必须是业务稳定 ID，不是 URL
+
+网盘直链带临时签名（`?sign=xxx&t=169...`），**每次都不一样**。如果拿 URL 算缓存 key，
+命中率恒为 0，每次预览都重转一遍。
+
+所以 `/sign` 接口把两者拆开：
+
+| 字段 | 用途 | 是否可变 |
+|---|---|---|
+| `cacheKey` | 算缓存 key | 必须稳定，内容变了才换 |
+| `url` | 回源下载 | 随便变，带签名也行 |
+
+建议 `cacheKey` 用 `平台:文件ID:内容hash`，例如 `lanzou:iA1b2C3:9f86d081`。
+只有文件内容真的变了才换 key —— 换了 key 等于强制重转。
+
+### 2. 单飞（single-flight）
+
+冷启动时一个热门文件被 100 人同时点开，不做去重就是 100 次 LibreOffice 转换。
+`ConvertService.inflight` 把同 key 的并发请求折叠到同一个 Future 上，只转一次。
+
+注意实现里**没有**用 `computeIfAbsent + onComplete(remove)` —— 转换同步失败时
+`remove` 会在 `computeIfAbsent` 内部重入，ConcurrentHashMap 直接抛 `Recursive update`。
+用的是 `putIfAbsent(promise.future())` 占位。
+
+### 3. 负缓存
+
+损坏文档、密码错、LibreOffice 读不了的文件，gotenberg 返回 400。这类**重试永远失败**，
+写 `.fail` 文件缓存 1 小时，避免同一个坏文件反复打转换服务。
+500（多为内存压力）不写负缓存，可以重试。
+
+## 权限模型
+
+**两层，职责分开：**
+
+| 层 | 凭证 | 谁持有 | 作用 |
+|---|---|---|---|
+| 签发 | `X-Api-Key` | 业务后端（服务端到服务端） | 谁能创建预览 |
+| 消费 | HMAC token | 浏览器 | 看哪个文件、看到什么时候 |
+
+Token 是无状态的 `base64url(payload).base64url(HMAC-SHA256)`，服务端不存 session。
+里面带 `exp`，默认 15 分钟。签名比较用 `MessageDigest.isEqual`（定长，防时序侧信道）。
+
+开 `bindClientIp` 后，token 会绑定签发时业务方传入的 `bindIp`，转发出去也用不了。
+代价是移动端切网就失效，按场景取舍。
+
+**注意 XFF**：`clientIp()` 读 `X-Forwarded-For` 第一段。必须确认这个头由你自己的
+入口层（Nginx / EdgeOne）覆写，否则客户端可随意伪造，IP 绑定形同虚设。
+
+**SSRF**：回源 URL 由调用方给，等于把出网能力交出去了。`SsrfGuard` 解析域名后
+逐个 IP 检查，拦回环 / 私网 / 链路本地 / CGNAT(100.64/10) / ULA / IPv4-mapped。
+生产建议再加 `allowedHosts` 白名单。
+
+理论上仍存在 DNS rebinding 窗口（检查和实际连接是两次解析）。要彻底封死，
+出网走独立 egress 代理并在网络层限制目标网段。
+
+## 缓存
+
+- 磁盘分片：`{cacheDir}/{key[0:2]}/{key}.pdf`
+- 写入先落 `.tmp` 再 `ATOMIC_MOVE`，杜绝读到半截 PDF
+- 读命中 touch mtime → 等价 LRU
+- 定时扫描（默认 5 分钟）：先删过 TTL 的，再按 mtime 升序删到容量线 85%
+- HTTP 层 `ETag` + `Cache-Control: private, max-age=3600, immutable`，命中 `If-None-Match` 回 304
+
+`private` 是故意的：token 在 URL 里，公共 CDN 缓存会串号。
+要上 EdgeOne 边缘缓存，就把缓存键配成 `cacheKey`（不含 token），并在边缘做 token 校验。
+
+## 启动
+
+```bash
+export PREVIEW_TOKEN_SECRET=$(openssl rand -hex 32)
+export PREVIEW_API_KEYS=$(openssl rand -hex 24)
+export GOTENBERG_PASS=$(openssl rand -hex 16)
+docker compose up -d --build
+```
+
+gotenberg 挂在 `internal: true` 网络上，完全不出网；只有 preview 服务能访问它。
+`--chromium-disable-routes=true` 关掉 Chromium 路由，只留 LibreOffice，减少攻击面。
+
+## 接口
+
+**签发**
+
+```bash
+curl -X POST http://localhost:8080/api/v1/preview/sign \
+  -H "X-Api-Key: $PREVIEW_API_KEYS" -H 'Content-Type: application/json' \
+  -d '{
+    "cacheKey": "lanzou:iA1b2C3:9f86d081",
+    "url": "https://developer.lanzoug.com/file/xxx.xls?sign=...",
+    "filename": "2026年度报表.xls",
+    "ttlSec": 900,
+    "options": { "singlePageSheets": true }
+  }'
+# → {"token":"eyJr...","previewPath":"/p/eyJr...","expiresAt":1756...}
+```
+
+**预览**
+
+```html
+<iframe src="/p/{token}" width="100%" height="900"></iframe>
+```
+
+或者交给 pdf.js：`pdfjsLib.getDocument('/p/' + token)`。
+
+## 转换参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `singlePageSheets` | `true` | **xls 必开**。不开的话宽表会按 LibreOffice 默认打印范围切成一堆碎片页 |
+| `landscape` | `false` | 横版 |
+| `nativePageRanges` | — | `"1-5"`，长文档只转前几页能大幅省时间 |
+| `password` | — | 加密文档口令。传错 gotenberg 返回 400，会进负缓存 |
+
+## 状态码
+
+| 码 | 含义 |
+|---|---|
+| 401 | API Key 不对 |
+| 403 | token 无效 / 过期 / IP 不匹配 |
+| 413 | 源文件超过 `maxSourceBytes` |
+| 415 | 魔数不认识的格式 |
+| 422 | 文档本身 gotenberg 读不了（已负缓存） |
+| 502 | 回源失败或 gotenberg 5xx |
+| 503 | 转换队列满 |
+
+## 格式支持
+
+魔数优先，扩展名只用于 CFB 容器内 Word/Excel 消歧。
+
+- OLE2（`D0CF11E0`）→ doc / xls，**金山 WPS 的 `.wps` `.et` 也走这条**（本质就是 doc/xls 换扩展名）
+- ZIP（`504B0304`）→ docx / xlsx
+- `%PDF` → 直接透传进缓存，不绕 gotenberg
+- 其余拒绝
+
+## 待补
+
+- 多实例部署时 single-flight 只在单 JVM 内生效。要跨节点去重，把 `inflight` 换成
+  Redis 分布式锁 + 轮询，或者干脆让 LB 按 cacheKey 做一致性哈希
+- 缓存目录没做 inode 数量监控，海量小文件场景注意
+- 没有按 API Key 的配额/限流，多租户场景要补

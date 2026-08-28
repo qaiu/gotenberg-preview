@@ -1,0 +1,25 @@
+{
+  "port": 8080,
+  "gotenbergUrl": "http://gotenberg:3000",
+  "gotenbergUser": "",
+  "gotenbergPass": "",
+  "convertTimeoutMs": 120000,
+  "convertConcurrency": 4,
+
+  "apiKeys": ["CHANGE_ME_api_key_for_your_backend"],
+  "tokenSecret": "CHANGE_ME_at_least_32_chars_random_secret_here",
+  "tokenTtlSec": 900,
+  "bindClientIp": false,
+
+  "maxSourceBytes": 67108864,
+  "fetchTimeoutMs": 60000,
+  "blockPrivateNetwork": true,
+  "allowedHosts": [],
+
+  "cacheDir": "/var/cache/preview",
+  "cacheMaxBytes": 21474836480,
+  "cacheTtlSec": 604800,
+  "cacheSweepIntervalMs": 300000,
+  "browserCacheSec": 3600,
+  "frameAncestors": "'self'"
+}
