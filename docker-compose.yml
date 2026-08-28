@@ -18,11 +18,14 @@ services:
         limits: { memory: 2g, cpus: "2" }
 
   preview:
+    image: ${PREVIEW_IMAGE:-gotenberg-preview:local}
     build: .
     depends_on: [gotenberg]
     ports: ["8080:8080"]
     environment:
       PREVIEW_GOTENBERGURL: http://gotenberg:3000
+      PREVIEW_GOTENBERGUSER: gtb
+      PREVIEW_GOTENBERGPASS: ${GOTENBERG_PASS:?set GOTENBERG_PASS}
       PREVIEW_TOKENSECRET: ${PREVIEW_TOKEN_SECRET:?set PREVIEW_TOKEN_SECRET}
       PREVIEW_APIKEYS: ${PREVIEW_API_KEYS:?set PREVIEW_API_KEYS}
       PREVIEW_CACHEDIR: /var/cache/preview

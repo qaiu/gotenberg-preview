@@ -22,10 +22,20 @@ public class Main {
             {"PREVIEW_GOTENBERGURL", "gotenbergUrl", "str"},
             {"PREVIEW_GOTENBERGUSER", "gotenbergUser", "str"},
             {"PREVIEW_GOTENBERGPASS", "gotenbergPass", "str"},
-            {"PREVIEW_TOKENSECRET", "tokenSecret", "str"},
-            {"PREVIEW_CACHEDIR", "cacheDir", "str"},
-            {"PREVIEW_FRAMEANCESTORS", "frameAncestors", "str"},
+            {"PREVIEW_CONVERTTIMEOUTMS", "convertTimeoutMs", "long"},
             {"PREVIEW_CONVERTCONCURRENCY", "convertConcurrency", "int"},
+            {"PREVIEW_TOKENSECRET", "tokenSecret", "str"},
+            {"PREVIEW_TOKENTTLSEC", "tokenTtlSec", "long"},
+            {"PREVIEW_BINDCLIENTIP", "bindClientIp", "bool"},
+            {"PREVIEW_MAXSOURCEBYTES", "maxSourceBytes", "long"},
+            {"PREVIEW_FETCHTIMEOUTMS", "fetchTimeoutMs", "long"},
+            {"PREVIEW_BLOCKPRIVATENETWORK", "blockPrivateNetwork", "bool"},
+            {"PREVIEW_CACHEDIR", "cacheDir", "str"},
+            {"PREVIEW_CACHEMAXBYTES", "cacheMaxBytes", "long"},
+            {"PREVIEW_CACHETTLSEC", "cacheTtlSec", "long"},
+            {"PREVIEW_CACHESWEEPINTERVALMS", "cacheSweepIntervalMs", "long"},
+            {"PREVIEW_BROWSERCACHESEC", "browserCacheSec", "long"},
+            {"PREVIEW_FRAMEANCESTORS", "frameAncestors", "str"},
     };
     private static final String[][] LISTS = {
             {"PREVIEW_APIKEYS", "apiKeys"},
@@ -79,14 +89,14 @@ public class Main {
                 });
     }
 
-    private static JsonObject normalize(JsonObject raw) {
+    static JsonObject normalize(JsonObject raw) {
         JsonObject out = raw.copy();
         for (String[] s : SCALARS) {
             Object v = raw.getValue(s[0]);
             out.remove(s[0]);
             if (v == null || String.valueOf(v).isBlank()) continue;
             String str = String.valueOf(v).trim();
-            out.put(s[1], s[2].equals("int") ? Integer.parseInt(str) : str);
+            out.put(s[1], parseScalar(s[0], s[2], str));
         }
         for (String[] s : LISTS) {
             Object v = raw.getValue(s[0]);
@@ -97,5 +107,18 @@ public class Main {
             if (!arr.isEmpty()) out.put(s[1], arr);
         }
         return out;
+    }
+
+    private static Object parseScalar(String envName, String type, String value) {
+        return switch (type) {
+            case "int" -> Integer.parseInt(value);
+            case "long" -> Long.parseLong(value);
+            case "bool" -> {
+                if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false"))
+                    throw new IllegalArgumentException(envName + " 必须是 true 或 false");
+                yield Boolean.parseBoolean(value);
+            }
+            default -> value;
+        };
     }
 }

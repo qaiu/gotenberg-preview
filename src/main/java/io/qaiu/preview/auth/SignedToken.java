@@ -57,7 +57,7 @@ public final class SignedToken {
         }
 
         Long exp = p.getLong("e");
-        if (exp == null || exp < System.currentTimeMillis() / 1000)
+        if (exp == null || exp <= System.currentTimeMillis() / 1000)
             throw new TokenException("token expired");
 
         String bind = p.getString("b");

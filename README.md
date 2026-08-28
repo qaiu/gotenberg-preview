@@ -90,6 +90,63 @@ docker compose up -d --build
 
 gotenberg 挂在 `internal: true` 网络上，完全不出网；只有 preview 服务能访问它。
 `--chromium-disable-routes=true` 关掉 Chromium 路由，只留 LibreOffice，减少攻击面。
+Compose 会把同一组 Basic Auth 凭证同时注入 Gotenberg 和 preview，不能只改其中一侧。
+
+## 配置
+
+`config.json` 适合本地默认值，容器部署建议用环境变量覆盖。列表变量用英文逗号分隔：
+
+| 环境变量 | 默认值 / 说明 |
+|---|---|
+| `PREVIEW_PORT` | `8080` |
+| `PREVIEW_GOTENBERGURL` | `http://127.0.0.1:3000` |
+| `PREVIEW_GOTENBERGUSER` / `PREVIEW_GOTENBERGPASS` | Gotenberg Basic Auth，必须同时配置或同时留空 |
+| `PREVIEW_CONVERTTIMEOUTMS` / `PREVIEW_CONVERTCONCURRENCY` | `120000` / `4` |
+| `PREVIEW_APIKEYS` | 必填，逗号分隔的签发密钥 |
+| `PREVIEW_TOKENSECRET` | 必填，至少 32 字符 |
+| `PREVIEW_TOKENTTLSEC` / `PREVIEW_BINDCLIENTIP` | `900` / `false` |
+| `PREVIEW_MAXSOURCEBYTES` / `PREVIEW_FETCHTIMEOUTMS` | `67108864` / `60000` |
+| `PREVIEW_BLOCKPRIVATENETWORK` / `PREVIEW_ALLOWEDHOSTS` | `true` / 空白名单 |
+| `PREVIEW_CACHEDIR` / `PREVIEW_CACHEMAXBYTES` | `/var/cache/preview` / `21474836480` |
+| `PREVIEW_CACHETTLSEC` / `PREVIEW_CACHESWEEPINTERVALMS` | `604800` / `300000` |
+| `PREVIEW_BROWSERCACHESEC` / `PREVIEW_FRAMEANCESTORS` | `3600` / `'self'` |
+
+生产环境建议设置 `PREVIEW_ALLOWEDHOSTS`。布尔值只接受 `true` 或 `false`，错误配置会在启动时直接失败。
+
+## 本地验证
+
+```bash
+mvn -B --no-transfer-progress clean verify
+
+export PREVIEW_TOKEN_SECRET=$(openssl rand -hex 32)
+export PREVIEW_API_KEYS=$(openssl rand -hex 24)
+export GOTENBERG_PASS=$(openssl rand -hex 16)
+docker compose config
+docker compose up -d --build
+curl -fsS http://localhost:8080/healthz
+```
+
+## Docker 镜像发布
+
+`.github/workflows/docker-publish.yml` 会先运行 Maven 测试，再构建
+`linux/amd64`、`linux/arm64` 镜像：
+
+- Pull Request：只验证，不推送镜像
+- 推送 `main`：发布 `latest` 和 `sha-<短提交号>`
+- 推送 `v*.*.*` 标签：额外发布版本号标签，例如 `v1.2.3`、`1.2.3`、`1.2`
+- 手动触发：发布当前提交的 `sha-<短提交号>`
+
+镜像地址是 `ghcr.io/<owner>/<repository>`，使用仓库自带的 `GITHUB_TOKEN`，无需额外 secret。
+部署已发布镜像：
+
+```bash
+export PREVIEW_IMAGE=ghcr.io/<owner>/<repository>:v1.2.3
+export PREVIEW_TOKEN_SECRET=$(openssl rand -hex 32)
+export PREVIEW_API_KEYS=$(openssl rand -hex 24)
+export GOTENBERG_PASS=$(openssl rand -hex 16)
+docker compose pull preview
+docker compose up -d --no-build
+```
 
 ## 接口
 
@@ -129,6 +186,7 @@ curl -X POST http://localhost:8080/api/v1/preview/sign \
 
 | 码 | 含义 |
 |---|---|
+| 400 | 请求参数或回源 URL 不合法 |
 | 401 | API Key 不对 |
 | 403 | token 无效 / 过期 / IP 不匹配 |
 | 413 | 源文件超过 `maxSourceBytes` |

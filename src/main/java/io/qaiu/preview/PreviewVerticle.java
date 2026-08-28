@@ -109,7 +109,11 @@ public class PreviewVerticle extends AbstractVerticle {
         if (cacheKey == null || cacheKey.isBlank()) { fail(ctx, 400, "cacheKey required"); return; }
         if (url == null || url.isBlank()) { fail(ctx, 400, "url required"); return; }
 
-        long ttl = Math.min(b.getLong("ttlSec", cfg.tokenTtlSec()), 86400L);
+        long ttl = b.getLong("ttlSec", cfg.tokenTtlSec());
+        if (ttl <= 0 || ttl > 86400L) {
+            fail(ctx, 400, "ttlSec must be between 1 and 86400");
+            return;
+        }
         ConvertOptions opts = ConvertOptions.from(b.getJsonObject("options"));
 
         JsonObject payload = new JsonObject()

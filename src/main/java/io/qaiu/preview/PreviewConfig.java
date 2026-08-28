@@ -72,9 +72,28 @@ public record PreviewConfig(
     }
 
     public void validate() {
+        if (port < 1 || port > 65535)
+            throw new IllegalStateException("port 必须在 1-65535 之间");
+        if (gotenbergUrl == null || gotenbergUrl.isBlank())
+            throw new IllegalStateException("gotenbergUrl 不能为空");
+        if ((gotenbergUser == null || gotenbergUser.isBlank())
+                != (gotenbergPass == null || gotenbergPass.isBlank()))
+            throw new IllegalStateException("gotenbergUser 和 gotenbergPass 必须同时配置");
+        if (convertTimeoutMs <= 0 || convertConcurrency <= 0)
+            throw new IllegalStateException("转换超时和并发数必须大于 0");
         if (tokenSecret == null || tokenSecret.length() < 32)
             throw new IllegalStateException("tokenSecret 必须 >= 32 字符，请用 PREVIEW_TOKENSECRET 注入");
         if (apiKeys.isEmpty())
             throw new IllegalStateException("apiKeys 不能为空");
+        if (tokenTtlSec <= 0 || tokenTtlSec > 86400)
+            throw new IllegalStateException("tokenTtlSec 必须在 1-86400 之间");
+        if (maxSourceBytes <= 0 || fetchTimeoutMs <= 0)
+            throw new IllegalStateException("回源大小和超时限制必须大于 0");
+        if (cacheDir == null || cacheDir.isBlank())
+            throw new IllegalStateException("cacheDir 不能为空");
+        if (cacheMaxBytes <= 0 || cacheTtlSec <= 0 || cacheSweepIntervalMs <= 0)
+            throw new IllegalStateException("缓存容量、TTL 和扫描间隔必须大于 0");
+        if (browserCacheSec < 0)
+            throw new IllegalStateException("browserCacheSec 不能小于 0");
     }
 }
