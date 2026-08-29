@@ -5,6 +5,7 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PreviewConfigTest {
@@ -18,6 +19,12 @@ class PreviewConfigTest {
     @Test
     void acceptsValidMinimalConfig() {
         assertDoesNotThrow(() -> PreviewConfig.from(validConfig()).validate());
+    }
+
+    @Test
+    void defaultsGotenbergUrlToLoopback() {
+        PreviewConfig config = PreviewConfig.from(validConfig());
+        assertEquals("http://127.0.0.1:3000", config.gotenbergUrl());
     }
 
     @Test

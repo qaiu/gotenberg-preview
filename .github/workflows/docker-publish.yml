@@ -60,7 +60,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate image metadata
+      - name: Generate preview image metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -72,13 +72,37 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
-      - name: Build and optionally publish
+      - name: Generate all-in-one image metadata
+        id: meta-aio
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=raw,value=latest-aio,enable={{is_default_branch}}
+            type=semver,pattern={{version}}-aio
+            type=semver,pattern={{major}}.{{minor}}-aio
+            type=sha,prefix=sha-,suffix=-aio
+
+      - name: Build and optionally publish preview image
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: preview
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and optionally publish all-in-one image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: aio
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-aio.outputs.tags }}
+          labels: ${{ steps.meta-aio.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
