@@ -81,6 +81,8 @@ Token 是无状态的 `base64url(payload).base64url(HMAC-SHA256)`，服务端不
 
 ## 启动
 
+生产推荐两个容器：preview 负责鉴权/回源/缓存，Gotenberg 只做转换。
+
 ```bash
 export PREVIEW_TOKEN_SECRET=$(openssl rand -hex 32)
 export PREVIEW_API_KEYS=$(openssl rand -hex 24)
@@ -91,6 +93,25 @@ docker compose up -d --build
 gotenberg 挂在 `internal: true` 网络上，完全不出网；只有 preview 服务能访问它。
 `--chromium-disable-routes=true` 关掉 Chromium 路由，只留 LibreOffice，减少攻击面。
 Compose 会把同一组 Basic Auth 凭证同时注入 Gotenberg 和 preview，不能只改其中一侧。
+
+本服务监听 **8080**（可用 `PREVIEW_PORT` 改）。健康检查：`http://localhost:8080/healthz`。
+
+### 单容器（all-in-one）
+
+`latest` 镜像只有 preview，不能单独转换。`*-aio` 把 Gotenberg 和 preview 打进同一个镜像，一条 `docker run` 即可。Gotenberg 只绑在容器内的 `127.0.0.1:3000`，不要映射 3000。建议至少 3–4GB 内存。
+
+国内可用南京大学 GHCR 加速：
+
+```bash
+docker run -d --name preview --restart unless-stopped \
+  -p 8080:8080 \
+  -e PREVIEW_TOKENSECRET=$(openssl rand -hex 32) \
+  -e PREVIEW_APIKEYS=$(openssl rand -hex 24) \
+  -v preview-cache:/var/cache/preview \
+  ghcr.nju.edu.cn/qaiu/gotenberg-preview:latest-aio
+```
+
+官方地址把前缀换成 `ghcr.io/qaiu/gotenberg-preview:latest-aio`。单容器里 Gotenberg 与 preview 共享网络，出网能力比 Compose 的 `internal` 网络弱一档，生产仍建议用上面的双容器。
 
 ## 配置
 
@@ -132,9 +153,9 @@ curl -fsS http://localhost:8080/healthz
 `linux/amd64`、`linux/arm64` 镜像：
 
 - Pull Request：只验证，不推送镜像
-- 推送 `main`：发布 `latest` 和 `sha-<短提交号>`
-- 推送 `v*.*.*` 标签：额外发布版本号标签，例如 `v1.2.3`、`1.2.3`、`1.2`
-- 手动触发：发布当前提交的 `sha-<短提交号>`
+- 推送 `main`：发布 `latest`、`latest-aio` 和对应的 `sha-<短提交号>` / `sha-<短提交号>-aio`
+- 推送 `v*.*.*` 标签：额外发布版本号标签，例如 `v1.2.3`、`1.2.3`、`1.2`，以及 `1.2.3-aio`、`1.2-aio`
+- 手动触发：发布当前提交的 `sha-<短提交号>` 和 `sha-<短提交号>-aio`
 
 镜像地址是 `ghcr.io/<owner>/<repository>`，使用仓库自带的 `GITHUB_TOKEN`，无需额外 secret。
 部署已发布镜像：
